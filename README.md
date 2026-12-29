@@ -119,14 +119,20 @@ pas ce champ. Une règle SIEM peut donc alerter sur toute connexion d'un compte 
 
 ## Captures
 
-<!-- Adapter les noms aux fichiers réels de docs/captures/ -->
-
 | | |
 | --- | --- |
-| ![Enrôlement Windows Hello](docs/captures/03-windows-hello.png) | ![Page sosie refusée](docs/captures/T6-phishing.png) |
-| Enrôlement de la passkey (Windows Hello) | La passkey refuse de signer pour la page sosie |
-| ![Verrouillage force brute](docs/captures/T7c-logs.png) | ![Réenrôlement](docs/captures/T8c-reenrolement.png) |
-| 5 échecs puis verrouillage, vus dans les logs | Nouvelle passkey après révocation |
+| ![Page sosie](docs/captures/T6-phishing.png) | ![Hors ligne](docs/captures/T4-hors-ligne.png) |
+| **T6** – Sur la page sosie, le mot de passe est capturé, la passkey refuse de signer | **T4** – Internet coupé, la connexion par empreinte fonctionne |
+| ![Doigt refusé](docs/captures/T2-doigt-refuse.png) | ![Identité transmise](docs/captures/T1b-portail-sso.png) |
+| **T2** – Empreinte non enrôlée refusée | **T1** – SSO : identité et rôles transmis au portail (cookie masqué) |
+| ![Force brute](docs/captures/T7b-logs-force-brute.png) | ![Compte verrouillé](docs/captures/T7a-compte-verrouille.png) |
+| **T7** – 5 échecs puis verrouillage, vus dans les logs | **T7** – Compte verrouillé dans la console |
+| ![Contournement](docs/captures/T8f-contournement-admin.png) | ![Corrigé](docs/captures/T8g-contournement-corrige.png) |
+| **T8** – Avant correction : accès administrateur par mot de passe seul | **T8** – Après correction : seule la passkey est proposée |
+| ![Avant correction](docs/captures/T10a-avant-correction.png) | ![Téléphone hors ligne](docs/captures/T5c-telephone-hors-ligne.png) |
+| **T10** – Avant correction : oauth2-proxy en boucle de redémarrage | **T5** – Mode téléphone hors ligne : échec |
+
+Toutes les captures, nommées par test : [docs/captures/](docs/captures/).
 
 ## Limites
 
