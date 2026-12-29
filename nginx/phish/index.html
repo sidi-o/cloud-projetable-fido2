@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><title>Test d'usurpation de domaine</title>
+<body style="font-family:sans-serif;max-width:720px;margin:40px auto">
+<h1>Page « sosie » : phish.cloud.internal</h1>
+<p>Cette page imite le portail de connexion. Elle tente deux choses.</p>
+
+<h2>1. Mot de passe (legacy)</h2>
+<input id="pwd" type="password" placeholder="mot de passe">
+<button onclick="out('pwd-res','Un attaquant lit : « ' + document.getElementById('pwd').value + ' » (et peut le rejouer).')">Se connecter</button>
+<p id="pwd-res"></p>
+
+<h2>2. Clé FIDO2 biométrique</h2>
+<button onclick="essai('sso.cloud.internal')">Demander la clé pour sso.cloud.internal</button>
+<button onclick="essai(location.hostname)">Demander la clé pour ce domaine</button>
+<pre id="fido-res"></pre>
+
+<script>
+function out(id, t){ document.getElementById(id).textContent = t; }
+async function essai(rpId){
+  try {
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    await navigator.credentials.get({ publicKey: { challenge, rpId, userVerification: "required", timeout: 30000 } });
+    out('fido-res', "Assertion obtenue pour " + rpId + " - mais elle est signée pour CE domaine, inutilisable sur sso.cloud.internal.");
+  } catch (e) {
+    out('fido-res', "Refusé pour rpId=" + rpId + "\n" + e.name + " : " + e.message);
+  }
+}
+</script>
+</body></html>

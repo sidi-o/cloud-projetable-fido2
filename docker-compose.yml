@@ -1,0 +1,119 @@
+name: cloud-projetable
+
+x-ca: &ca-racine ./pki/out/racine.crt:/etc/ssl/lab/racine.crt:ro
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak"]
+      interval: 5s
+      retries: 20
+    networks: [interne]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    restart: unless-stopped
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HOSTNAME: https://sso.cloud.internal
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      KC_LOG: console,file
+      KC_LOG_FILE: /opt/keycloak/data/log/keycloak.log
+      KC_SPI_EVENTS_LISTENER_JBOSS_LOGGING_SUCCESS_LEVEL: info
+      KC_SPI_EVENTS_LISTENER_JBOSS_LOGGING_ERROR_LEVEL: warn
+      GRAFANA_OIDC_SECRET: ${GRAFANA_OIDC_SECRET}
+      PORTAIL_OIDC_SECRET: ${PORTAIL_OIDC_SECRET}
+      LAB_ENROLEMENT_PASSWORD: ${LAB_ENROLEMENT_PASSWORD}
+      LAB_LEGACY_PASSWORD: ${LAB_LEGACY_PASSWORD}
+    volumes:
+      - ./keycloak/realm-projetable.json:/opt/keycloak/data/import/realm-projetable.json:ro
+      - ./logs/keycloak:/opt/keycloak/data/log
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [interne]
+
+  grafana:
+    image: grafana/grafana:13.1.1
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.cloud.internal
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: "Cloud projetable (FIDO2)"
+      GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN: "true"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${GRAFANA_OIDC_SECRET}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid email profile
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: https://sso.cloud.internal/realms/projetable/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: https://sso.cloud.internal/realms/projetable/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: https://sso.cloud.internal/realms/projetable/protocol/openid-connect/userinfo
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(roles[*], 'admin-cloud') && 'Admin' || 'Viewer'"
+      GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA: /etc/ssl/lab/racine.crt
+      GF_AUTH_SIGNOUT_REDIRECT_URL: https://sso.cloud.internal/realms/projetable/protocol/openid-connect/logout?client_id=grafana&post_logout_redirect_uri=https%3A%2F%2Fgrafana.cloud.internal%2Flogin
+    volumes: [*ca-racine]
+    networks: [interne]
+
+  whoami:
+    image: traefik/whoami:v1.10
+    restart: unless-stopped
+    networks: [interne]
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.3
+    restart: unless-stopped
+    environment:
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://sso.cloud.internal/realms/projetable
+      OAUTH2_PROXY_PROVIDER_CA_FILES: /etc/ssl/lab/racine.crt
+      OAUTH2_PROXY_CLIENT_ID: portail
+      OAUTH2_PROXY_CLIENT_SECRET: ${PORTAIL_OIDC_SECRET}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_COOKIE_SECRET}
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_REDIRECT_URL: https://portail.cloud.internal/oauth2/callback
+      OAUTH2_PROXY_UPSTREAMS: http://whoami:80
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_PASS_USER_HEADERS: "true"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+    volumes: [*ca-racine]
+    depends_on: [whoami]
+    networks: [interne]
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/phish:/usr/share/nginx/phish:ro
+      - ./pki/out/serveur-chaine.crt:/etc/nginx/pki/serveur-chaine.crt:ro
+      - ./pki/out/serveur.key:/etc/nginx/pki/serveur.key:ro
+      - ./logs/nginx:/var/log/nginx
+    depends_on: [keycloak, grafana, oauth2-proxy]
+    networks:
+      interne:
+        aliases: [sso.cloud.internal, grafana.cloud.internal, portail.cloud.internal]
+
+volumes:
+  pgdata:
+
+networks:
+  interne:

@@ -1,0 +1,166 @@
+# Authentification biométrique FIDO2 pour un cloud privé projetable
+
+POC d'authentification **sans mot de passe** (FIDO2 / WebAuthn, empreinte digitale) pour un mini-cloud privé
+déployable en une commande, qui fonctionne **sans Internet**. Il compare la biométrie à l'authentification
+« legacy » (mot de passe, mot de passe + OTP) par des mesures et une campagne de 10 tests de sécurité et de disponibilité.
+
+<!-- Démo vidéo (3 min) : à ajouter -->
+
+## En bref
+
+- **2 à 4 fois plus rapide** que le legacy : 3,7 s par empreinte contre 7,3 s (mot de passe) et 13,9 s (mot de passe + OTP), en médiane.
+- **Résistant au phishing** : la passkey refuse de signer pour une page sosie, alors que le mot de passe y est capturé.
+- **Fonctionne hors ligne** et reprend seul après un arrêt complet (30 s).
+- **2 problèmes découverts et corrigés** pendant les tests : un contournement de la biométrie par mot de passe, et une boucle de redémarrage.
+- **Limites mesurées** : doigt humide (0/10) et mode téléphone inutilisable hors ligne.
+
+📄 Synthèse complète : [docs/synthese.md](docs/synthese.md)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph P[Poste opérateur]
+        N[Navigateur] --- WH[Windows Hello<br/>empreinte, TPM]
+    end
+    subgraph S[Serveur – cloud privé projetable]
+        NG[nginx<br/>HTTPS, PKI interne] --> KC[Keycloak 26.8<br/>FIDO2 sans mot de passe]
+        KC --> PG[(PostgreSQL)]
+        NG --> GF[Grafana<br/>OIDC]
+        NG --> OP[oauth2-proxy] --> WA[Portail whoami]
+    end
+    N -- HTTPS, réseau local --> NG
+```
+
+| Composant | Rôle |
+| --- | --- |
+| nginx | Reverse proxy HTTPS, certificats d'une PKI interne (racine EC P-384 → intermédiaire → `*.cloud.internal`) |
+| Keycloak 26.8.2 + PostgreSQL 17 | Fournisseur d'identité : flow FIDO2 sans mot de passe, vérification de l'utilisateur obligatoire, protection contre la force brute |
+| Grafana 13.1.1 | Application protégée en OIDC natif (rôle admin issu de Keycloak) |
+| oauth2-proxy 7.15.3 + whoami | Application sans authentification propre, protégée par un proxy OIDC |
+| Page sosie (nginx) | Domaine « usurpé » pour le test anti-phishing |
+
+Montage testé : un serveur (Windows 11, Docker Desktop sous WSL2) et un poste opérateur (Windows 10, lecteur
+d'empreinte, navigateur seul) sur le même réseau local.
+
+## Démarrage rapide
+
+**Prérequis :** Docker avec Docker Compose, `openssl`, `bash`.
+
+```bash
+git clone https://github.com/sidi-o/cloud-projetable-fido2.git
+cd cloud-projetable-fido2
+./init.sh               # génère .env (secrets aléatoires) et la PKI dans pki/out/
+docker compose up -d
+docker compose ps       # 6 services Up
+```
+
+**Sur chaque poste client :**
+1. Ajouter au fichier `hosts` l'IP du serveur pour `sso.cloud.internal`, `grafana.cloud.internal`,
+   `portail.cloud.internal` et `phish.cloud.internal`.
+2. Installer **uniquement** `pki/out/racine.crt` dans les autorités de certification racines de confiance
+   (jamais les fichiers `.key`).
+3. Ouvrir `https://grafana.cloud.internal` et se connecter avec `op.bio` : Keycloak demande d'enregistrer une passkey.
+
+Sous Windows, le serveur doit autoriser le port 443 en entrée (profil réseau **Privé**). Windows peut repasser
+le réseau en Public après une reconnexion : c'est la première chose à vérifier si le site devient inaccessible.
+
+## Résultats
+
+### Comparaison au legacy
+
+10 essais par méthode et par condition, chronométrés du clic sur « Se connecter » à l'affichage de Grafana.
+Mots de passe legacy de 16 caractères, saisis de mémoire.
+
+| Méthode | Condition | Réussite du 1er coup | Médiane | Min – max |
+| --- | --- | --- | --- | --- |
+| Empreinte FIDO2 | Normale | 10/10 | 3,7 s | 3,3 – 5,2 s |
+| Empreinte FIDO2 | Main froide | 10/10 | 3,8 s | 3,3 – 5,1 s |
+| Empreinte FIDO2 | Doigt humide | 0/10 | – | aucune reconnaissance |
+| Mot de passe | Normale | 10/10 | 7,3 s | 6,3 – 16,4 s |
+| Mot de passe + OTP | Normale | 10/10 | 13,9 s | 11,8 – 17,5 s |
+
+![Temps d'authentification par méthode](tests/temps-authentification.png)
+
+Reproduire l'analyse : `python3 tests/analyser.py` (données brutes : [tests/mesures.csv](tests/mesures.csv)).
+
+### Campagne de tests
+
+| Test | Objectif | Résultat |
+| --- | --- | --- |
+| T1 – SSO | Une seule authentification pour plusieurs applications | ✅ Accès au portail sans nouvelle authentification |
+| T2 – Doigt non enrôlé | Refuser une empreinte inconnue | ✅ Refusée |
+| T3 – Filtrage AAGUID | N'accepter qu'un modèle d'authentificateur | ⚪ Non applicable : exige l'attestation, désactivée (chaîne TPM non validable) |
+| T4 – Hors ligne | Fonctionner sans Internet | ✅ Connexion par empreinte, accès Internet coupé |
+| T5 – Mode téléphone | Passkey stockée sur smartphone | ⚠️ En ligne : 19,2 s, validée par le code de l'appareil. Hors ligne : échec |
+| T6 – Anti-phishing | Résister à une page sosie | ✅ La passkey refuse de signer, le mot de passe est capturé |
+| T7 – Force brute | Verrouiller après plusieurs échecs | ✅ 5 échecs en 15 s, puis compte verrouillé |
+| T8 – Perte de l'authentificateur | Révoquer et réenrôler | ✅ Révocation immédiate, réenrôlement en 2 min 30 |
+| T9 – Conditions dégradées | Main froide, doigt humide | ⚠️ Main froide 10/10, doigt humide 0/10 |
+| T10 – Redémarrage | Reprise sans intervention | ✅ 30 s, passkeys conservées |
+
+### Problèmes découverts et corrigés
+
+- **Contournement de la biométrie (T8).** Après un réenrôlement, le mot de passe provisoire restait actif :
+  le compte biométrique, administrateur, pouvait se connecter sans empreinte. **Correction :** suppression du
+  mot de passe une fois la passkey enregistrée ; Keycloak ne propose alors plus que la passkey.
+- **Boucle de redémarrage (T10).** nginx refusait de démarrer tant qu'oauth2-proxy n'était pas joignable, et
+  oauth2-proxy avait besoin de nginx pour joindre Keycloak : environ 16 min d'indisponibilité observées.
+  **Correction :** résolution DNS différée dans nginx (`resolver 127.0.0.11` et adresses en variables).
+  Reprise en 30 s.
+
+### Ce que voit le SOC
+
+Les applications ne savent pas comment l'utilisateur s'est authentifié ; les événements Keycloak, si.
+Une connexion par empreinte porte `credential_type="webauthn-passwordless"`, une connexion par mot de passe n'a
+pas ce champ. Une règle SIEM peut donc alerter sur toute connexion d'un compte biométrique sans passkey.
+
+<!-- Règles et captures Wazuh : à ajouter -->
+
+## Captures
+
+<!-- Adapter les noms aux fichiers réels de docs/captures/ -->
+
+| | |
+| --- | --- |
+| ![Enrôlement Windows Hello](docs/captures/03-windows-hello.png) | ![Page sosie refusée](docs/captures/T6-phishing.png) |
+| Enrôlement de la passkey (Windows Hello) | La passkey refuse de signer pour la page sosie |
+| ![Verrouillage force brute](docs/captures/T7c-logs.png) | ![Réenrôlement](docs/captures/T8c-reenrolement.png) |
+| 5 échecs puis verrouillage, vus dans les logs | Nouvelle passkey après révocation |
+
+## Limites
+
+- Lecteur d'empreinte du poste de test inutilisable doigt humide.
+- Attestation désactivée : pas de vérification du modèle d'authentificateur, pas de filtrage AAGUID.
+- FIDO2 garantit une **vérification de l'utilisateur**, pas spécifiquement biométrique : un PIN ou le code de
+  l'appareil la satisfait aussi, et Keycloak ne peut pas les distinguer.
+- Sous Docker Desktop, l'IP réelle du client est masquée (172.18.0.1) : les journaux n'identifient pas le poste attaquant.
+- Keycloak sans haute disponibilité ; un seul modèle d'authentificateur testé.
+
+## Recommandations pour un déploiement
+
+1. Clés FIDO2 biométriques dédiées, avec attestation et filtrage AAGUID, pour garantir la biométrie.
+2. Moyen de secours prévu pour le terrain, et deux doigts enrôlés par opérateur.
+3. Réenrôlement formalisé : vérification d'identité en présentiel, révocation, suppression du mot de passe provisoire.
+4. Mode téléphone désactivé (politique `Authenticator Attachment : Platform` ou clé externe).
+5. Supervision des événements d'authentification dans le SIEM.
+6. Hôte Linux plutôt que Docker Desktop, avec propagation de l'IP client.
+
+## Structure du dépôt
+
+```
+docker-compose.yml         Les 6 services
+init.sh                    Génère .env et la PKI
+pki/creer-pki.sh           PKI interne (racine, intermédiaire, serveur)
+keycloak/realm-projetable.json   Realm, flows FIDO2 et legacy, clients, comptes de test
+nginx/                     Reverse proxy et page sosie
+wazuh/                     Décodeurs et règles de détection
+tests/                     Mesures (CSV), script d'analyse, graphique
+docs/                      Synthèse, captures
+exporter-images.sh         Export des images pour une installation hors ligne
+```
+
+## Sécurité du dépôt
+
+Aucun secret n'est versionné : `.env`, `pki/out/` (dont les clés privées) et `logs/` sont exclus par `.gitignore`
+et générés localement par `init.sh`. Les comptes du realm sont des comptes de test.

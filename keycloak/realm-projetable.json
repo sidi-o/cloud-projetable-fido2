@@ -1,0 +1,130 @@
+{
+  "realm": "projetable",
+  "displayName": "Cloud privé projetable",
+  "enabled": true,
+  "sslRequired": "external",
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "passwordPolicy": "length(12) and notUsername",
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "eventsListeners": ["jboss-logging"],
+
+  "webAuthnPolicyPasswordlessRpEntityName": "Cloud projetable",
+  "webAuthnPolicyPasswordlessSignatureAlgorithms": ["ES256", "RS256"],
+  "webAuthnPolicyPasswordlessRpId": "",
+  "webAuthnPolicyPasswordlessAttestationConveyancePreference": "direct",
+  "webAuthnPolicyPasswordlessAuthenticatorAttachment": "platform",
+  "webAuthnPolicyPasswordlessRequireResidentKey": "Yes",
+  "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+  "webAuthnPolicyPasswordlessCreateTimeout": 0,
+  "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": true,
+  "webAuthnPolicyPasswordlessAcceptableAaguids": [],
+
+  "browserFlow": "navigateur-biometrique",
+  "authenticationFlows": [
+    {
+      "alias": "navigateur-biometrique",
+      "description": "Cookie OU (identifiant puis FIDO2 biométrique / legacy)",
+      "providerId": "basic-flow", "topLevel": true, "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-cookie", "requirement": "ALTERNATIVE", "priority": 10, "authenticatorFlow": false, "userSetupAllowed": false },
+        { "flowAlias": "formulaires", "requirement": "ALTERNATIVE", "priority": 20, "authenticatorFlow": true, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "formulaires", "description": "Identifiant puis choix de la méthode",
+      "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-username-form", "requirement": "REQUIRED", "priority": 10, "authenticatorFlow": false, "userSetupAllowed": false },
+        { "flowAlias": "choix-methode", "requirement": "REQUIRED", "priority": 20, "authenticatorFlow": true, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "choix-methode", "description": "FIDO2 biométrique si enrôlé, sinon legacy",
+      "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "webauthn-authenticator-passwordless", "requirement": "ALTERNATIVE", "priority": 10, "authenticatorFlow": false, "userSetupAllowed": false },
+        { "flowAlias": "legacy-mot-de-passe", "requirement": "ALTERNATIVE", "priority": 20, "authenticatorFlow": true, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "legacy-mot-de-passe", "description": "Mot de passe + OTP si configuré",
+      "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-password-form", "requirement": "REQUIRED", "priority": 10, "authenticatorFlow": false, "userSetupAllowed": false },
+        { "flowAlias": "legacy-otp-conditionnel", "requirement": "CONDITIONAL", "priority": 20, "authenticatorFlow": true, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "legacy-otp-conditionnel", "description": "OTP seulement si l'utilisateur en a un",
+      "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "conditional-user-configured", "requirement": "REQUIRED", "priority": 10, "authenticatorFlow": false, "userSetupAllowed": false },
+        { "authenticator": "auth-otp-form", "requirement": "REQUIRED", "priority": 20, "authenticatorFlow": false, "userSetupAllowed": false }
+      ]
+    }
+  ],
+
+  "roles": { "realm": [
+    { "name": "operateur", "description": "Utilisateur du cloud" },
+    { "name": "admin-cloud", "description": "Administrateur du cloud" }
+  ] },
+
+  "clients": [
+    {
+      "clientId": "grafana", "name": "Supervision Grafana", "enabled": true,
+      "protocol": "openid-connect", "publicClient": false,
+      "secret": "${GRAFANA_OIDC_SECRET}",
+      "standardFlowEnabled": true, "directAccessGrantsEnabled": false,
+      "rootUrl": "https://grafana.cloud.internal",
+      "redirectUris": ["https://grafana.cloud.internal/login/generic_oauth"],
+      "webOrigins": ["https://grafana.cloud.internal"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "https://grafana.cloud.internal/*" },
+      "protocolMappers": [ {
+        "name": "roles-realm", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+        "config": { "claim.name": "roles", "multivalued": "true", "jsonType.label": "String",
+                    "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true" }
+      } ]
+    },
+    {
+      "clientId": "portail", "name": "Portail mission", "enabled": true,
+      "protocol": "openid-connect", "publicClient": false,
+      "secret": "${PORTAIL_OIDC_SECRET}",
+      "standardFlowEnabled": true, "directAccessGrantsEnabled": false,
+      "rootUrl": "https://portail.cloud.internal",
+      "redirectUris": ["https://portail.cloud.internal/oauth2/callback"],
+      "webOrigins": ["https://portail.cloud.internal"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "https://portail.cloud.internal/*" },
+      "protocolMappers": [ {
+        "name": "audience-portail", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+        "config": { "included.client.audience": "portail", "id.token.claim": "false", "access.token.claim": "true" }
+      } ]
+    }
+  ],
+
+  "users": [
+    {
+      "username": "op.bio", "enabled": true, "email": "op.bio@cloud.internal", "emailVerified": true,
+      "firstName": "Opérateur", "lastName": "Biométrique",
+      "realmRoles": ["operateur", "admin-cloud"],
+      "credentials": [ { "type": "password", "value": "${LAB_ENROLEMENT_PASSWORD}", "temporary": false } ],
+      "requiredActions": ["webauthn-register-passwordless"]
+    },
+    {
+      "username": "op.legacy", "enabled": true, "email": "op.legacy@cloud.internal", "emailVerified": true,
+      "firstName": "Opérateur", "lastName": "MotDePasse",
+      "realmRoles": ["operateur"],
+      "credentials": [ { "type": "password", "value": "${LAB_LEGACY_PASSWORD}", "temporary": false } ]
+    },
+    {
+      "username": "op.otp", "enabled": true, "email": "op.otp@cloud.internal", "emailVerified": true,
+      "firstName": "Opérateur", "lastName": "OTP",
+      "realmRoles": ["operateur"],
+      "credentials": [ { "type": "password", "value": "${LAB_LEGACY_PASSWORD}", "temporary": false } ],
+      "requiredActions": ["CONFIGURE_TOTP"]
+    }
+  ]
+}
