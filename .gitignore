@@ -1,4 +1,4 @@
 .env
 pki/out/
 logs/
-kit-images.tar.gz*
+kit/

@@ -12,6 +12,7 @@ déployable en une commande, qui fonctionne **sans Internet**. Il compare la bio
 - **Résistant au phishing** : la passkey refuse de signer pour une page sosie, alors que le mot de passe y est capturé.
 - **Fonctionne hors ligne** et reprend seul après un arrêt complet (30 s).
 - **2 problèmes découverts et corrigés** pendant les tests : un contournement de la biométrie par mot de passe, et une boucle de redémarrage.
+- **Détection SOC avec Wazuh** : force brute détectée en 9 s, contournement de la biométrie détecté (niveau 12), sans fausse alerte sur les connexions légitimes.
 - **Limites mesurées** : doigt humide (0/10) et mode téléphone inutilisable hors ligne.
 
 📄 Synthèse complète : [docs/synthese.md](docs/synthese.md)
@@ -117,7 +118,27 @@ Les applications ne savent pas comment l'utilisateur s'est authentifié ; les é
 Une connexion par empreinte porte `credential_type="webauthn-passwordless"`, une connexion par mot de passe n'a
 pas ce champ. Une règle SIEM peut donc alerter sur toute connexion d'un compte biométrique sans passkey.
 
-<!-- Règles et captures Wazuh : à ajouter -->
+### Détection avec Wazuh
+
+Wazuh 4.14 lit les événements Keycloak et applique des règles écrites pour ce projet
+([wazuh/keycloak_rules.xml](wazuh/keycloak_rules.xml), décodeur [wazuh/keycloak_decoders.xml](wazuh/keycloak_decoders.xml)).
+Installation à côté du lab : `bash wazuh/installer-wazuh.sh` (tableau de bord sur `https://localhost:5601`).
+
+| Règle | Détection | Niveau | Validation |
+| --- | --- | --- | --- |
+| 100502 / 100503 | Échecs de connexion, puis force brute (5 échecs en 2 min sur un compte) | 5 / 10 | Attaque réelle : détectée 9 s après le premier échec |
+| 100505 | Tentative sur un compte verrouillé | 10 | Attaque réelle |
+| 100508 | Compte biométrique connecté **sans passkey** (contournement de T8) | 12 | `wazuh-logtest` sur la ligne de log réelle du contournement |
+| 100507 / 100501 | Connexion par passkey, reprise de session SSO : **pas d'alerte grave** | 3 | `wazuh-logtest` : aucun faux positif |
+| 100504 / 100506 | Enregistrement ou suppression d'un authentificateur | 12 | Écrites, non validées (une suppression par l'administrateur relève des événements d'administration) |
+
+Les échecs de connexion ne contiennent pas le nom d'utilisateur : la règle de force brute regroupe donc les
+événements par identifiant interne (`userId`).
+
+| | |
+| --- | --- |
+| ![Alertes Wazuh](docs/captures/T11e-wazuh-tableau-de-bord.png) | ![Contournement détecté](docs/captures/T11a-wazuh-contournement.png) |
+| **Force brute vue dans Wazuh** : échecs, détection, compte verrouillé | **Contournement détecté** : règle 100508, niveau 12, MITRE T1078 |
 
 ## Captures
 
@@ -151,7 +172,7 @@ Toutes les captures, nommées par test : [docs/captures/](docs/captures/).
 2. Moyen de secours prévu pour le terrain, et deux doigts enrôlés par opérateur.
 3. Réenrôlement formalisé : vérification d'identité en présentiel, révocation, suppression du mot de passe provisoire.
 4. Mode téléphone désactivé (politique `Authenticator Attachment : Platform` ou clé externe).
-5. Supervision des événements d'authentification dans le SIEM.
+5. Supervision des événements d'authentification dans le SIEM (règles Wazuh fournies, à étendre avec une liste CDB des comptes biométriques).
 6. Hôte Linux plutôt que Docker Desktop, avec propagation de l'IP client.
 
 ## Structure du dépôt
@@ -162,7 +183,7 @@ init.sh                    Génère .env et la PKI
 pki/creer-pki.sh           PKI interne (racine, intermédiaire, serveur)
 keycloak/realm-projetable.json   Realm, flows FIDO2 et legacy, clients, comptes de test
 nginx/                     Reverse proxy et page sosie
-wazuh/                     Décodeurs et règles de détection
+wazuh/                     Décodeur, règles de détection, installation, lignes de test
 tests/                     Mesures (CSV), script d'analyse, graphique
 docs/                      Synthèse, analyse EBIOS RM, captures
 exporter-images.sh         Export des images pour une installation hors ligne

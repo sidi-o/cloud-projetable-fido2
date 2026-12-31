@@ -1,0 +1,59 @@
+<!-- Décodeur des événements Keycloak (listener jboss-logging, format fichier par défaut)
+     Exemple : 2026-12-20 10:00:00,123 WARN  [org.keycloak.events] (executor-thread-1) type="LOGIN_ERROR", realmId="...", ... -->
+<decoder name="keycloak-events">
+  <prematch>[org.keycloak.events] </prematch>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">type="(\w+)"</regex>
+  <order>kc_type</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">realmName="([^"]*)"</regex>
+  <order>kc_realm</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">clientId="([^"]*)"</regex>
+  <order>kc_client</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">userId="([^"]*)"</regex>
+  <order>kc_user</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">ipAddress="([^"]*)"</regex>
+  <order>srcip</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">error="([^"]*)"</regex>
+  <order>kc_error</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">username="([^"]*)"</regex>
+  <order>kc_username</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">credential_type="([^"]*)"</regex>
+  <order>kc_credential_type</order>
+</decoder>
+
+<decoder name="keycloak-events-fields">
+  <parent>keycloak-events</parent>
+  <regex type="pcre2">auth_method="([^"]*)"</regex>
+  <order>kc_auth_method</order>
+</decoder>

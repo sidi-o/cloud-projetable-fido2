@@ -1,0 +1,79 @@
+<!-- Règles de détection des événements d'authentification Keycloak (realm projetable).
+     Les champs viennent de keycloak_decoders.xml. Identifiants 100500 à 100510. -->
+<group name="keycloak,authentication,">
+
+  <!-- Base : tout événement Keycloak décodé -->
+  <rule id="100500" level="0">
+    <decoded_as>keycloak-events</decoded_as>
+    <description>Keycloak : événement d'authentification</description>
+  </rule>
+
+  <!-- Connexion réussie -->
+  <rule id="100501" level="3">
+    <if_sid>100500</if_sid>
+    <field name="kc_type">^LOGIN$</field>
+    <description>Keycloak : connexion réussie de $(kc_username) sur $(kc_client)</description>
+    <group>authentication_success,</group>
+  </rule>
+
+  <!-- Échec de connexion. Le nom d'utilisateur est souvent absent des échecs : on suit le userId. -->
+  <rule id="100502" level="5">
+    <if_sid>100500</if_sid>
+    <field name="kc_type">^LOGIN_ERROR$</field>
+    <description>Keycloak : échec de connexion (utilisateur $(kc_user)) - $(kc_error)</description>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <!-- Force brute : 5 échecs en 2 minutes sur le même compte (regroupés par userId, test T7) -->
+  <rule id="100503" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>100502</if_matched_sid>
+    <same_field>kc_user</same_field>
+    <description>Keycloak : 5 échecs en 2 min sur le compte $(kc_user) - force brute probable</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <!-- Tentative sur un compte déjà verrouillé (test T7) -->
+  <rule id="100505" level="10">
+    <if_sid>100502</if_sid>
+    <field name="kc_error">^user_temporarily_disabled$</field>
+    <description>Keycloak : tentative de connexion sur le compte verrouillé $(kc_user)</description>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+
+  <!-- Connexion par passkey FIDO2 : comportement attendu -->
+  <rule id="100507" level="3">
+    <if_sid>100501</if_sid>
+    <field name="kc_credential_type">^webauthn-passwordless$</field>
+    <description>Keycloak : connexion par passkey FIDO2 de $(kc_username)</description>
+  </rule>
+
+  <!-- Compte biométrique authentifié SANS passkey (contournement constaté en T8).
+       Comptes biométriques : à tenir à jour (une liste CDB en production).
+       auth_type="code" : authentification interactive ; une reprise de session SSO n'a pas ce champ. -->
+  <rule id="100508" level="12">
+    <if_sid>100501</if_sid>
+    <field name="kc_username">^op\.bio$</field>
+    <regex type="pcre2">auth_type="code"</regex>
+    <match negate="yes">credential_type="webauthn-passwordless"</match>
+    <description>Keycloak : le compte biométrique $(kc_username) s'est connecté SANS passkey - contournement de la biométrie</description>
+    <mitre><id>T1078</id></mitre>
+  </rule>
+
+  <!-- Enregistrement d'un nouvel authentificateur FIDO2 (enrôlement ou réenrôlement, test T8) -->
+  <rule id="100504" level="12">
+    <if_sid>100500</if_sid>
+    <field name="kc_type">^UPDATE_CREDENTIAL$</field>
+    <field name="kc_credential_type">webauthn</field>
+    <description>Keycloak : nouvel authentificateur FIDO2 enregistré pour $(kc_username) - vérifier qu'un enrôlement était prévu</description>
+    <mitre><id>T1098.005</id></mitre>
+  </rule>
+
+  <!-- Suppression d'un moyen d'authentification par l'utilisateur -->
+  <rule id="100506" level="12">
+    <if_sid>100500</if_sid>
+    <field name="kc_type">^REMOVE_CREDENTIAL$</field>
+    <description>Keycloak : suppression d'un moyen d'authentification ($(kc_username))</description>
+  </rule>
+
+</group>
