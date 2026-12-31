@@ -16,6 +16,8 @@ déployable en une commande, qui fonctionne **sans Internet**. Il compare la bio
 
 📄 Synthèse complète : [docs/synthese.md](docs/synthese.md)
 
+🛡️ Analyse de risques EBIOS RM allégée, chaque mesure reliée au test qui la prouve : [docs/ebios-light.md](docs/ebios-light.md)
+
 ## Architecture
 
 ```mermaid
@@ -162,7 +164,7 @@ keycloak/realm-projetable.json   Realm, flows FIDO2 et legacy, clients, comptes 
 nginx/                     Reverse proxy et page sosie
 wazuh/                     Décodeurs et règles de détection
 tests/                     Mesures (CSV), script d'analyse, graphique
-docs/                      Synthèse, captures
+docs/                      Synthèse, analyse EBIOS RM, captures
 exporter-images.sh         Export des images pour une installation hors ligne
 ```
 
