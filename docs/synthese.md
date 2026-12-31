@@ -1,6 +1,6 @@
 # Authentification biométrique FIDO2 sur cloud projetable – synthèse des résultats
 
-L’authentification biométrique FIDO2 est deux fois plus rapide que le mot de passe et près de quatre fois plus rapide que mot de passe + OTP, résiste au phishing et fonctionne hors ligne. Sa principale limite est l’humidité du doigt (0 réussite sur 10), qui impose un moyen de secours.
+L’authentification biométrique FIDO2 est deux fois plus rapide que le mot de passe et près de quatre fois plus rapide que mot de passe + OTP, résiste au phishing et fonctionne hors ligne. Ses deux limites principales : l’humidité du doigt (0 réussite sur 10), qui impose un moyen de secours, et la vérification de l’utilisateur, qui peut se faire par un code plutôt que par l’empreinte.
 
 ## Montage testé
 
@@ -33,7 +33,7 @@ La médiane est retenue comme valeur de référence : le premier essai de chaque
 
 ## Tests de sécurité et de disponibilité
 
-Sur 10 tests, 7 sont réussis, 2 révèlent une limite forte (T5, T9) et 1 n’est pas applicable (T3). Deux problèmes ont été découverts puis corrigés pendant la campagne.
+Sur 10 tests, 7 sont réussis, 2 révèlent une limite forte (T5, T9) et 1 n’est pas applicable (T3). Une faille de sécurité et un défaut de disponibilité ont été découverts puis corrigés pendant la campagne.
 
 | Test | Objectif | Résultat |
 | --- | --- | --- |
@@ -43,15 +43,20 @@ Sur 10 tests, 7 sont réussis, 2 révèlent une limite forte (T5, T9) et 1 n’e
 | T4 – Hors ligne | Fonctionner sans Internet | Réussi : connexion par empreinte avec l’accès Internet coupé (vidéo) |
 | T5 – Hybride | S’authentifier depuis un smartphone | Limite : en ligne, connexion réussie en 19,2 s (QR code + Bluetooth, iPhone), validée par le code de l’appareil sans biométrie. Hors ligne (box sans fibre, iPhone sans Wi-Fi ni données, Bluetooth actif) : échec, le mode a besoin d’Internet |
 | T6 – Anti-phishing | Résister à une page sosie | Réussi : la passkey refuse de signer pour le faux domaine, alors que le mot de passe y est capturé |
-| T7 – Force brute | Verrouiller après plusieurs échecs | Réussi : 5 échecs en 15 s, puis compte verrouillé, même avec le bon mot de passe |
+| T7 – Force brute | Verrouiller après plusieurs échecs | Réussi : 5 échecs en 15 s, puis compte verrouillé : les tentatives suivantes sont refusées |
 | T8 – Perte de l’authentificateur | Révoquer et réenrôler | Réussi : révocation immédiate, réenrôlement complet en 2 min 30 (chronométré). Faille trouvée et corrigée (ci-dessous) |
 | T9 – Conditions dégradées | Main froide, doigt humide | Limite : main froide 10/10, doigt humide 0/10 |
-| T10 – Redémarrage | Reprise sans intervention | Réussi : 30 s, passkeys conservées. Boucle de redémarrage corrigée (ci-dessous) |
+| T10 – Redémarrage | Reprise sans intervention | Réussi : passkeys conservées ; Keycloak et Grafana disponibles en 30 s, le portail se stabilise seul ensuite (environ 2 min). Boucle de redémarrage corrigée (ci-dessous) |
 
 **Problèmes découverts et corrigés**
 
-- **Contournement de la biométrie (T8).** Le mot de passe provisoire du réenrôlement restait actif : le compte op.bio, administrateur, pouvait se connecter sans empreinte. Correction : suppression du mot de passe après enregistrement de la passkey ; Keycloak ne propose alors plus que la passkey.
-- **Indisponibilité au redémarrage (T10).** Une dépendance circulaire entre nginx et oauth2-proxy provoquait une boucle de redémarrage (environ 16 min d’indisponibilité observées). Correction : résolution DNS différée dans nginx (`resolver` du DNS Docker et adresses en variables) ; remise en service en 30 s.
+- **Faille de sécurité : contournement de la biométrie (T8).** Le mot de passe provisoire du réenrôlement restait actif : le compte op.bio, administrateur, pouvait se connecter sans empreinte. Correction : suppression du mot de passe après enregistrement de la passkey ; Keycloak ne propose alors plus que la passkey.
+- **Défaut de disponibilité : boucle au redémarrage (T10).** Une dépendance circulaire entre nginx et oauth2-proxy provoquait une boucle de redémarrage (environ 16 min d’indisponibilité observées). Correction : résolution DNS différée dans nginx (`resolver` du DNS Docker et adresses en variables) ; Keycloak et Grafana reviennent en 30 s, le portail se stabilise seul dans les 2 minutes.
+
+**Compléments à la campagne**
+
+- **Installation hors ligne.** Images Docker supprimées et accès Internet coupé : réinstallation depuis un kit de 777 Mo en 4 min 30 jusqu’à la première connexion par empreinte, intégrité vérifiée par SHA-256.
+- **Détection avec Wazuh.** La force brute est détectée 9 s après le premier échec, et une connexion d’un compte biométrique sans passkey déclenche une alerte de niveau 12, sans fausse alerte sur les connexions légitimes. Wazuh n’est pas inclus dans le kit hors ligne : la détection n’a pas été testée sans Internet.
 
 ## Limites du POC
 
@@ -61,7 +66,7 @@ Sur 10 tests, 7 sont réussis, 2 révèlent une limite forte (T5, T9) et 1 n’e
 - **Méthode invisible pour les applications** : Grafana ne sait pas comment l’utilisateur s’est authentifié. Seuls les événements Keycloak le montrent : une connexion par empreinte porte credential\_type="webauthn-passwordless" et user\_verification\_checked="true", une connexion par mot de passe n’a pas ce champ (vérifié dans les journaux du POC).
 - **Vérification pas forcément biométrique** : FIDO2 impose une vérification de l’utilisateur, mais le code de l’appareil la satisfait aussi (constaté en T5 sur iPhone ; Windows Hello accepte de même un PIN). Keycloak enregistre user\_verification\_checked="true" dans les deux cas.
 - **Mode téléphone inutilisable sur le terrain** : il échoue sans Internet et dépend d’un appareil personnel.
-- **Matériel de test** : poste opérateur d’entrée de gamme sous Windows 10 1903 ; authentificateur de plateforme au lieu d’une clé matérielle externe.
+- **Matériel de test** : poste opérateur d’entrée de gamme sous Windows 10 1903, version qui n’est plus maintenue (acceptable pour un POC, à proscrire en production) ; authentificateur de plateforme au lieu d’une clé matérielle externe.
 
 ## Recommandations pour un déploiement
 

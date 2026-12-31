@@ -101,7 +101,7 @@ Les mesures du POC ramènent quatre scénarios sur cinq au niveau modéré ; seu
 | SO2 Vol du poste | G4 V2 – élevé | Vérification de l’utilisateur obligatoire ; révocation immédiate de la passkey depuis la console | T2 : empreinte inconnue refusée ; T8 : passkey révoquée refusée | G4 V2 – élevé : le code de l’appareil peut remplacer l’empreinte (constaté en T5) |
 | SO3 Contournement par mot de passe | G4 V3 – critique | Suppression du mot de passe provisoire après enregistrement de la passkey | T8 : Keycloak ne propose plus que la passkey | G4 V1 – modéré, tant que la procédure est appliquée |
 | SO4 Force brute | G4 V3 – critique | Verrouillage après 5 échecs ; mots de passe de 16 caractères ; journalisation des échecs | T7 : compte verrouillé, séquence visible dans les journaux | G4 V1 – modéré ; détection limitée (IP masquée) |
-| SO5 Blocage des opérateurs | G3 V3 – élevé | Résolution DNS différée dans nginx ; mode téléphone exclu (politique Platform) ; secours par code de l’appareil | T10 : reprise en 30 s ; T4 : fonctionnement hors ligne ; T5 : échec hors ligne du mode téléphone | G3 V2 – modéré ; le doigt humide reste un échec (T9) |
+| SO5 Blocage des opérateurs | G3 V3 – élevé | Résolution DNS différée dans nginx ; mode téléphone exclu (politique Platform) ; secours par code de l’appareil | T10 : reprise sans intervention (Keycloak en 30 s, portail en environ 2 min) ; T4 : fonctionnement hors ligne ; T5 : échec hors ligne du mode téléphone | G3 V2 – modéré ; le doigt humide reste un échec (T9) |
 
 ### Risques résiduels et actions complémentaires
 

@@ -10,9 +10,9 @@ complétée par une détection Wazuh et une installation hors ligne validée.
 - **2 à 4 fois plus rapide** que le legacy : 3,7 s par empreinte contre 7,3 s (mot de passe) et 13,9 s (mot de passe + OTP), en médiane.
 - **Résistant au phishing** : la passkey refuse de signer pour une page sosie, alors que le mot de passe y est capturé.
 - **Projetable** : fonctionne sans Internet, s'installe sur une machine hors ligne depuis un kit de 777 Mo (4 min 30) et reprend seul après un arrêt complet.
-- **2 problèmes découverts et corrigés** pendant les tests : un contournement de la biométrie par mot de passe, et une boucle de redémarrage.
+- **2 problèmes découverts et corrigés** pendant les tests : une faille de sécurité (contournement de la biométrie par mot de passe) et un défaut de disponibilité (boucle de redémarrage).
 - **Détection SOC avec Wazuh** : force brute détectée en 9 s, contournement de la biométrie détecté (niveau 12), sans fausse alerte sur les connexions légitimes.
-- **Limites mesurées** : doigt humide (0/10) et mode téléphone inutilisable hors ligne.
+- **Limites mesurées** : doigt humide (0/10), vérification de l'utilisateur possible par un code plutôt que par l'empreinte, mode téléphone inutilisable hors ligne.
 
 📄 Synthèse complète : [docs/synthese.md](docs/synthese.md)
 
@@ -122,18 +122,18 @@ Reproduire l'analyse : `python3 tests/analyser.py` (données brutes : [tests/mes
 | T7 – Force brute | Verrouiller après plusieurs échecs | ✅ 5 échecs en 15 s, puis compte verrouillé |
 | T8 – Perte de l'authentificateur | Révoquer et réenrôler | ✅ Révocation immédiate, réenrôlement en 2 min 30 |
 | T9 – Conditions dégradées | Main froide, doigt humide | ⚠️ Main froide 10/10, doigt humide 0/10 |
-| T10 – Redémarrage | Reprise sans intervention | ✅ 30 s, passkeys conservées |
+| T10 – Redémarrage | Reprise sans intervention | ✅ Passkeys conservées ; Keycloak et Grafana en 30 s, portail stabilisé seul ensuite (environ 2 min) |
 | T12 – Installation hors ligne | Déployer sans Internet | ✅ Depuis le kit (777 Mo) en 4 min 30, intégrité vérifiée |
 
 ### Problèmes découverts et corrigés
 
-- **Contournement de la biométrie (T8).** Après un réenrôlement, le mot de passe provisoire restait actif :
+- **Faille de sécurité : contournement de la biométrie (T8).** Après un réenrôlement, le mot de passe provisoire restait actif :
   le compte biométrique, administrateur, pouvait se connecter sans empreinte. **Correction :** suppression du
   mot de passe une fois la passkey enregistrée ; Keycloak ne propose alors plus que la passkey.
-- **Boucle de redémarrage (T10).** nginx refusait de démarrer tant qu'oauth2-proxy n'était pas joignable, et
+- **Défaut de disponibilité : boucle de redémarrage (T10).** nginx refusait de démarrer tant qu'oauth2-proxy n'était pas joignable, et
   oauth2-proxy avait besoin de nginx pour joindre Keycloak : environ 16 min d'indisponibilité observées.
   **Correction :** résolution DNS différée dans nginx (`resolver 127.0.0.11` et adresses en variables).
-  Reprise en 30 s.
+  Keycloak et Grafana reviennent en 30 s, le portail se stabilise seul dans les 2 minutes.
 
 ### Ce que voit le SOC
 
@@ -189,6 +189,8 @@ Toutes les captures, nommées par test : [docs/captures/](docs/captures/).
 - FIDO2 garantit une **vérification de l'utilisateur**, pas spécifiquement biométrique : un PIN ou le code de
   l'appareil la satisfait aussi, et Keycloak ne peut pas les distinguer.
 - Sous Docker Desktop, l'IP réelle du client est masquée (172.18.0.1) : les journaux n'identifient pas le poste attaquant.
+- Wazuh n'est pas inclus dans le kit hors ligne : la détection n'a pas été testée sans Internet.
+- Poste opérateur sous Windows 10 1903, version qui n'est plus maintenue : acceptable pour un POC, à proscrire en production.
 - Keycloak sans haute disponibilité ; un seul modèle d'authentificateur testé.
 
 ## Recommandations pour un déploiement
