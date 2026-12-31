@@ -2,15 +2,14 @@
 
 POC d'authentification **sans mot de passe** (FIDO2 / WebAuthn, empreinte digitale) pour un mini-cloud privé
 déployable en une commande, qui fonctionne **sans Internet**. Il compare la biométrie à l'authentification
-« legacy » (mot de passe, mot de passe + OTP) par des mesures et une campagne de 10 tests de sécurité et de disponibilité.
-
-<!-- Démo vidéo (3 min) : à ajouter -->
+« legacy » (mot de passe, mot de passe + OTP) par des mesures et une campagne de 10 tests de sécurité et de disponibilité,
+complétée par une détection Wazuh et une installation hors ligne validée.
 
 ## En bref
 
 - **2 à 4 fois plus rapide** que le legacy : 3,7 s par empreinte contre 7,3 s (mot de passe) et 13,9 s (mot de passe + OTP), en médiane.
 - **Résistant au phishing** : la passkey refuse de signer pour une page sosie, alors que le mot de passe y est capturé.
-- **Fonctionne hors ligne** et reprend seul après un arrêt complet (30 s).
+- **Projetable** : fonctionne sans Internet, s'installe sur une machine hors ligne depuis un kit de 777 Mo (4 min 30) et reprend seul après un arrêt complet.
 - **2 problèmes découverts et corrigés** pendant les tests : un contournement de la biométrie par mot de passe, et une boucle de redémarrage.
 - **Détection SOC avec Wazuh** : force brute détectée en 9 s, contournement de la biométrie détecté (niveau 12), sans fausse alerte sur les connexions légitimes.
 - **Limites mesurées** : doigt humide (0/10) et mode téléphone inutilisable hors ligne.
@@ -46,6 +45,13 @@ flowchart LR
 Montage testé : un serveur (Windows 11, Docker Desktop sous WSL2) et un poste opérateur (Windows 10, lecteur
 d'empreinte, navigateur seul) sur le même réseau local.
 
+### Flow d'authentification
+
+Session SSO existante, sinon identifiant puis choix de la méthode : passkey FIDO2 (vérification de l'utilisateur
+obligatoire) ou, pour les comptes legacy, mot de passe suivi d'un OTP si l'utilisateur en a configuré un.
+
+![Flow d'authentification Keycloak](docs/captures/02-flow-keycloak.png)
+
 ## Démarrage rapide
 
 **Prérequis :** Docker avec Docker Compose, `openssl`, `bash`.
@@ -53,7 +59,7 @@ d'empreinte, navigateur seul) sur le même réseau local.
 ```bash
 git clone https://github.com/sidi-o/cloud-projetable-fido2.git
 cd cloud-projetable-fido2
-./init.sh               # génère .env (secrets aléatoires) et la PKI dans pki/out/
+bash init.sh            # génère .env (secrets aléatoires) et la PKI dans pki/out/
 docker compose up -d
 docker compose ps       # 6 services Up
 ```
@@ -65,8 +71,24 @@ docker compose ps       # 6 services Up
    (jamais les fichiers `.key`).
 3. Ouvrir `https://grafana.cloud.internal` et se connecter avec `op.bio` : Keycloak demande d'enregistrer une passkey.
 
+### Installation hors ligne
+
+Sur une machine connectée, `bash exporter-images.sh` produit le dossier `kit/` : les 6 images Docker, leurs empreintes
+exactes, le code du projet (sans secrets) et des sommes de contrôle SHA-256. Sur la machine hors ligne :
+
+```bash
+bash kit/importer-images.sh   # vérifie le kit, charge les images, génère secrets et PKI, démarre sans téléchargement
+```
+
+Testé avec les images supprimées et l'accès Internet coupé : lab opérationnel et première connexion par empreinte
+en 4 min 30.
+
+### Points d'attention réseau
+
 Sous Windows, le serveur doit autoriser le port 443 en entrée (profil réseau **Privé**). Windows peut repasser
 le réseau en Public après une reconnexion : c'est la première chose à vérifier si le site devient inaccessible.
+Si le poste opérateur reçoit « hôte inaccessible » alors que le serveur fonctionne, désactiver puis réactiver le
+Wi-Fi des deux machines.
 
 ## Résultats
 
@@ -101,6 +123,7 @@ Reproduire l'analyse : `python3 tests/analyser.py` (données brutes : [tests/mes
 | T8 – Perte de l'authentificateur | Révoquer et réenrôler | ✅ Révocation immédiate, réenrôlement en 2 min 30 |
 | T9 – Conditions dégradées | Main froide, doigt humide | ⚠️ Main froide 10/10, doigt humide 0/10 |
 | T10 – Redémarrage | Reprise sans intervention | ✅ 30 s, passkeys conservées |
+| T12 – Installation hors ligne | Déployer sans Internet | ✅ Depuis le kit (777 Mo) en 4 min 30, intégrité vérifiée |
 
 ### Problèmes découverts et corrigés
 
@@ -154,6 +177,8 @@ Les échecs de connexion ne contiennent pas le nom d'utilisateur : la règle de 
 | **T8** – Avant correction : accès administrateur par mot de passe seul | **T8** – Après correction : seule la passkey est proposée |
 | ![Avant correction](docs/captures/T10a-avant-correction.png) | ![Téléphone hors ligne](docs/captures/T5c-telephone-hors-ligne.png) |
 | **T10** – Avant correction : oauth2-proxy en boucle de redémarrage | **T5** – Mode téléphone hors ligne : échec |
+| ![Après correction](docs/captures/T10b-redemarrage.png) | ![Kit hors ligne](docs/captures/T12-kit-hors-ligne.png) |
+| **T10** – Après correction : les 6 services stables | **T12** – Installation depuis le kit, sans Internet |
 
 Toutes les captures, nommées par test : [docs/captures/](docs/captures/).
 
@@ -186,7 +211,8 @@ nginx/                     Reverse proxy et page sosie
 wazuh/                     Décodeur, règles de détection, installation, lignes de test
 tests/                     Mesures (CSV), script d'analyse, graphique
 docs/                      Synthèse, analyse EBIOS RM, captures
-exporter-images.sh         Export des images pour une installation hors ligne
+exporter-images.sh         Création du kit hors ligne (images, empreintes, sommes de contrôle)
+importer-images.sh         Installation depuis le kit, sur une machine sans Internet
 ```
 
 ## Sécurité du dépôt
