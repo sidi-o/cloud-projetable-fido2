@@ -18,10 +18,10 @@ EOV
   echo "[+] .env créé (secrets aléatoires)"
 fi
 
-[ -f pki/out/racine.crt ] || ./pki/creer-pki.sh
+[ -f pki/out/racine.crt ] || bash pki/creer-pki.sh
 mkdir -p logs/keycloak logs/nginx
 chmod 777 logs/keycloak   # Keycloak tourne en uid 1000 dans le conteneur
 
 grep -q "sso.cloud.internal" /etc/hosts || \
-  echo "[!] peut être ignoré Ajoute dans /etc/hosts : 127.0.0.1 sso.cloud.internal grafana.cloud.internal portail.cloud.internal phish.cloud.internal"
+  echo "[i] Facultatif, pour tester depuis Ubuntu : ajouter dans /etc/hosts : 127.0.0.1 sso.cloud.internal grafana.cloud.internal portail.cloud.internal phish.cloud.internal"
 echo "[+] Prêt. Lance : docker compose up -d"
